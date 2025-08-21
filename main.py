@@ -20,15 +20,15 @@ cursor = conn.cursor()
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS messages (
     user_id BIGINT,
-    timestamp TIMESTAMPTZ,
+    timestamp TIMESTAMP,
     username TEXT
 )
 """)
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS voice_activity (
     user_id BIGINT,
-    join_time TIMESTAMPTZ,
-    leave_time TIMESTAMPTZ,
+    join_time TIMESTAMP,
+    leave_time TIMESTAMP,
     duration BIGINT,
     username TEXT
 )
@@ -53,12 +53,11 @@ voice_sessions = {}
 
 # ---- UTILITIES ----
 def format_date(dt: datetime):
-    """Restituisce una data in formato gg/mm/yyyy"""
-    return dt.astimezone(ITALY_TZ).strftime("%d/%m/%Y")
+    return dt.strftime("%d/%m/%Y")
 
 def get_date_range(year: int, month: int):
-    start = datetime(year, month, 1, tzinfo=ITALY_TZ)
-    end = datetime(year + 1, 1, 1, tzinfo=ITALY_TZ) if month == 12 else datetime(year, month + 1, 1, tzinfo=ITALY_TZ)
+    start = datetime(year, month, 1)
+    end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
     return start, end
 
 def filter_members_by_role(ctx, user_ids, role):
@@ -94,29 +93,30 @@ async def on_ready():
 async def on_message(message):
     if message.author.bot:
         return
+    now_italy = datetime.now(tz=ITALY_TZ).replace(tzinfo=None)
     cursor.execute(
         "INSERT INTO messages (user_id, username, timestamp) VALUES (%s, %s, %s)",
-        (message.author.id, str(message.author), datetime.now(tz=ITALY_TZ))
+        (message.author.id, str(message.author), now_italy)
     )
     conn.commit()
     await bot.process_commands(message)
 
 @bot.event
 async def on_voice_state_update(member, before, after):
-    now = datetime.now(tz=ITALY_TZ)
+    now_italy = datetime.now(tz=ITALY_TZ).replace(tzinfo=None)
     username = str(member)
 
     if before.channel is None and after.channel is not None:
-        voice_sessions[member.id] = (now, username)
+        voice_sessions[member.id] = (now_italy, username)
 
     elif before.channel is not None and after.channel is None:
         session = voice_sessions.pop(member.id, None)
         if session:
             join_time, username = session
-            duration = int((now - join_time).total_seconds())
+            duration = int((now_italy - join_time).total_seconds())
             cursor.execute(
                 "INSERT INTO voice_activity (user_id, username, join_time, leave_time, duration) VALUES (%s, %s, %s, %s, %s)",
-                (member.id, username, join_time, now, duration)
+                (member.id, username, join_time, now_italy, duration)
             )
             conn.commit()
 
@@ -124,9 +124,8 @@ async def on_voice_state_update(member, before, after):
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def stats(ctx, year: int = None, month: int = None, role: discord.Role = None):
-    start, end = get_date_range(year, month) if year and month else (datetime.now(tz=ITALY_TZ) - timedelta(days=30), datetime.now(tz=ITALY_TZ))
+    start, end = get_date_range(year, month) if year and month else (datetime.now() - timedelta(days=30), datetime.now())
     messages_data, voice_data = aggregate_data(start, end)
-
     all_users = set(messages_data.keys()).union(voice_data.keys())
     if role:
         all_users = filter_members_by_role(ctx, list(all_users), role)
@@ -146,9 +145,8 @@ async def stats(ctx, year: int = None, month: int = None, role: discord.Role = N
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Role = None):
-    start, end = get_date_range(year, month) if year and month else (datetime.now(tz=ITALY_TZ) - timedelta(days=30), datetime.now(tz=ITALY_TZ))
+    start, end = get_date_range(year, month) if year and month else (datetime.now() - timedelta(days=30), datetime.now())
     messages_data, voice_data = aggregate_data(start, end)
-
     all_users = set(messages_data.keys()).union(voice_data.keys())
     if role:
         all_users = filter_members_by_role(ctx, list(all_users), role)
@@ -166,9 +164,8 @@ async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Ro
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def export(ctx, year: int = None, month: int = None, role: discord.Role = None):
-    start, end = get_date_range(year, month) if year and month else (datetime.now(tz=ITALY_TZ) - timedelta(days=30), datetime.now(tz=ITALY_TZ))
+    start, end = get_date_range(year, month) if year and month else (datetime.now() - timedelta(days=30), datetime.now())
     messages_data, voice_data = aggregate_data(start, end)
-
     all_users = set(messages_data.keys()).union(voice_data.keys())
     if role:
         all_users = filter_members_by_role(ctx, list(all_users), role)
