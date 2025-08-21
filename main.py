@@ -216,4 +216,49 @@ async def msgcount(ctx, username: str, year: int, month: int):
     result = cursor.fetchone()[0] or 0
     await ctx.send(f"📝 L'utente **{username}** ha inviato **{result} messaggi** nel {month}/{year}.")
 
+@bot.command()
+async def rolestats(ctx, role: discord.Role, year: int, month: int):
+    start, end = get_date_range(year, month)
+
+    # Prendi tutti gli user_id dei membri con il ruolo
+    user_ids = [member.id for member in role.members]
+
+    if not user_ids:
+        await ctx.send(f"Nessun membro trovato per il ruolo {role.name}.")
+        return
+
+    # Messaggi
+    cursor.execute("""
+        SELECT user_id, username, COUNT(*) AS msg_count
+        FROM messages
+        WHERE user_id = ANY(%s)
+          AND timestamp >= %s
+          AND timestamp < %s
+        GROUP BY user_id, username
+    """, (user_ids, start, end))
+    messages_data = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+
+    # Tempo voce
+    cursor.execute("""
+        SELECT user_id, username, SUM(duration) AS total_time
+        FROM voice_activity
+        WHERE user_id = ANY(%s)
+          AND join_time >= %s
+          AND join_time < %s
+        GROUP BY user_id, username
+    """, (user_ids, start, end))
+    voice_data = {row[0]: (row[1], row[2] or 0) for row in cursor.fetchall()}
+
+    msg_texts = []
+    for uid in user_ids:
+        username = messages_data.get(uid, voice_data.get(uid, ("Unknown",0)))[0]
+        msg_count = messages_data.get(uid, ("Unknown",0))[1] if uid in messages_data else 0
+        voice_time = voice_data.get(uid, ("Unknown",0))[1] if uid in voice_data else 0
+        hours = voice_time // 3600
+        minutes = (voice_time % 3600) // 60
+        seconds = voice_time % 60
+        msg_texts.append(f"📊 {username}\n📝 Messaggi: {msg_count}\n🎙️ Tempo Voce: {hours}h {minutes}m {seconds}s\n")
+
+    await ctx.send(f"📋 Statistiche per il ruolo **{role.name}** ({year}/{month}):\n\n" + "\n".join(msg_texts))
+
 bot.run(TOKEN)
