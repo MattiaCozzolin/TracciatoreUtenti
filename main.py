@@ -13,15 +13,18 @@ DATABASE_URL = os.getenv("DATABASE_URL")  # URL Postgres (Railway/Supabase)
 conn = psycopg2.connect(DATABASE_URL)
 cursor = conn.cursor()
 
+# Creazione tabelle con colonna username
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS messages (
     user_id BIGINT,
+    username TEXT,
     timestamp TIMESTAMPTZ
 )
 """)
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS voice_activity (
     user_id BIGINT,
+    username TEXT,
     join_time TIMESTAMPTZ,
     leave_time TIMESTAMPTZ,
     duration BIGINT
@@ -50,8 +53,10 @@ async def on_ready():
 async def on_message(message):
     if message.author.bot:
         return
-    cursor.execute("INSERT INTO messages (user_id, timestamp) VALUES (%s, %s)",
-                   (message.author.id, datetime.datetime.utcnow()))
+    cursor.execute(
+        "INSERT INTO messages (user_id, username, timestamp) VALUES (%s, %s, %s)",
+        (message.author.id, str(message.author), datetime.datetime.utcnow())
+    )
     conn.commit()
     await bot.process_commands(message)
 
@@ -59,16 +64,22 @@ async def on_message(message):
 @bot.event
 async def on_voice_state_update(member, before, after):
     now = datetime.datetime.utcnow()
+    username = str(member)  # Nome#1234
+
     # entra in voice
     if before.channel is None and after.channel is not None:
-        voice_sessions[member.id] = now
+        voice_sessions[member.id] = (now, username)
+
     # esce da voice
     elif before.channel is not None and after.channel is None:
-        join_time = voice_sessions.pop(member.id, None)
-        if join_time:
+        session = voice_sessions.pop(member.id, None)
+        if session:
+            join_time, username = session
             duration = int((now - join_time).total_seconds())
-            cursor.execute("INSERT INTO voice_activity (user_id, join_time, leave_time, duration) VALUES (%s, %s, %s, %s)",
-                           (member.id, join_time, now, duration))
+            cursor.execute(
+                "INSERT INTO voice_activity (user_id, username, join_time, leave_time, duration) VALUES (%s, %s, %s, %s, %s)",
+                (member.id, username, join_time, now, duration)
+            )
             conn.commit()
 
 # ---- UTILS ----
@@ -80,54 +91,53 @@ def get_date_range(year: int, month: int):
         end = datetime.datetime(year, month + 1, 1)
     return start, end
 
-def format_member(ctx, user_id):
-    member = ctx.guild.get_member(user_id)
-    if member:
-        return f"{member.display_name} ({member.name}#{member.discriminator})"
-    return f"<Utente sconosciuto {user_id}>"
-
 def filter_members_by_role(ctx, user_ids, role):
     if role is None:
         return user_ids
     return [uid for uid in user_ids if ctx.guild.get_member(uid) and role in ctx.guild.get_member(uid).roles]
 
-# ---- COMANDI ----
+# ---- COMANDI OTTIMIZZATI ----
 @bot.command()
-async def stats(ctx, year: int = None, month: int = None, member: discord.Member = None, role: discord.Role = None):
-    if member is None and role is None:
-        member = ctx.author
-
+async def stats(ctx, year: int = None, month: int = None, role: discord.Role = None):
     if year and month:
         start, end = get_date_range(year, month)
     else:
         start = datetime.datetime.utcnow() - datetime.timedelta(days=30)
         end = datetime.datetime.utcnow()
 
-    if member:
-        user_ids = [member.id]
-    else:
-        # tutti gli utenti del ruolo
-        cursor.execute("SELECT DISTINCT user_id FROM messages WHERE timestamp BETWEEN %s AND %s", (start, end))
-        msg_users = [r[0] for r in cursor.fetchall()]
-        cursor.execute("SELECT DISTINCT user_id FROM voice_activity WHERE join_time BETWEEN %s AND %s", (start, end))
-        voice_users = [r[0] for r in cursor.fetchall()]
-        user_ids = filter_members_by_role(ctx, list(set(msg_users + voice_users)), role)
+    # Query aggregate per tutti gli utenti
+    cursor.execute("""
+        SELECT user_id, username, COUNT(*) AS msg_count
+        FROM messages
+        WHERE timestamp BETWEEN %s AND %s
+        GROUP BY user_id, username
+    """, (start, end))
+    messages_data = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+
+    cursor.execute("""
+        SELECT user_id, username, SUM(duration) AS total_time
+        FROM voice_activity
+        WHERE join_time BETWEEN %s AND %s
+        GROUP BY user_id, username
+    """, (start, end))
+    voice_data = {row[0]: (row[1], row[2] or 0) for row in cursor.fetchall()}
+
+    # Unisci tutti gli user_id
+    all_users = set(messages_data.keys()).union(voice_data.keys())
+    if role:
+        all_users = filter_members_by_role(ctx, list(all_users), role)
 
     msg_texts = []
-    for uid in user_ids:
-        cursor.execute("SELECT COUNT(*) FROM messages WHERE user_id = %s AND timestamp BETWEEN %s AND %s",
-                       (uid, start, end))
-        messages_count = cursor.fetchone()[0]
-
-        cursor.execute("SELECT SUM(duration) FROM voice_activity WHERE user_id = %s AND join_time BETWEEN %s AND %s",
-                       (uid, start, end))
-        voice_time = cursor.fetchone()[0] or 0
-
+    for uid in all_users:
+        username = messages_data.get(uid, voice_data.get(uid, ("?", 0)))[0]
+        msg_count = messages_data.get(uid, ("?", 0))[1] if uid in messages_data else 0
+        voice_time = voice_data.get(uid, ("?", 0))[1] if uid in voice_data else 0
         hours = voice_time // 3600
         minutes = (voice_time % 3600) // 60
-        msg_texts.append(f"📊 {format_member(ctx, uid)}\n📝 Messaggi: {messages_count}\n🎙️ Tempo Voce: {hours}h {minutes}m\n")
+        msg_texts.append(f"📊 {username}\n📝 Messaggi: {msg_count}\n🎙️ Tempo Voce: {hours}h {minutes}m\n")
 
     await ctx.send("\n".join(msg_texts) if msg_texts else "Nessun dato per il periodo/ruolo selezionato.")
+
 
 @bot.command()
 async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Role = None):
@@ -137,33 +147,46 @@ async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Ro
         start = datetime.datetime.utcnow() - datetime.timedelta(days=30)
         end = datetime.datetime.utcnow()
 
+    # Query aggregate
     cursor.execute("""
-        SELECT user_id, COUNT(*) as msg_count
+        SELECT user_id, username, COUNT(*) AS msg_count
         FROM messages
         WHERE timestamp BETWEEN %s AND %s
-        GROUP BY user_id
+        GROUP BY user_id, username
     """, (start, end))
-    messages_dict = dict(cursor.fetchall())
+    messages_data = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
 
     cursor.execute("""
-        SELECT user_id, SUM(duration) as total_time
+        SELECT user_id, username, SUM(duration) AS total_time
         FROM voice_activity
         WHERE join_time BETWEEN %s AND %s
-        GROUP BY user_id
+        GROUP BY user_id, username
     """, (start, end))
-    voices_dict = dict(cursor.fetchall())
+    voice_data = {row[0]: (row[1], row[2] or 0) for row in cursor.fetchall()}
 
-    # filtro per ruolo
-    user_ids = filter_members_by_role(ctx, list(set(list(messages_dict.keys()) + list(voices_dict.keys()))), role)
-    messages_sorted = sorted([(uid, messages_dict.get(uid, 0)) for uid in user_ids], key=lambda x: x[1], reverse=True)[:5]
-    voices_sorted = sorted([(uid, voices_dict.get(uid, 0)) for uid in user_ids], key=lambda x: x[1], reverse=True)[:5]
+    all_users = set(messages_data.keys()).union(voice_data.keys())
+    if role:
+        all_users = filter_members_by_role(ctx, list(all_users), role)
 
-    msg_text = "\n".join([f"{i+1}. {format_member(ctx, uid)} - {count} messaggi" for i, (uid, count) in enumerate(messages_sorted)]) or "Nessuno"
-    voice_text = "\n".join([f"{i+1}. {format_member(ctx, uid)} - {time//3600}h {(time%3600)//60}m" for i, (uid, time) in enumerate(voices_sorted)]) or "Nessuno"
+    messages_sorted = sorted(
+        [(uid, messages_data.get(uid, ("?", 0))[1]) for uid in all_users],
+        key=lambda x: x[1], reverse=True
+    )[:5]
+
+    voices_sorted = sorted(
+        [(uid, voice_data.get(uid, ("?", 0))[1]) for uid in all_users],
+        key=lambda x: x[1], reverse=True
+    )[:5]
+
+    msg_text = "\n".join([f"{messages_data.get(uid, voice_data.get(uid, ('?',0)))[0]} - {count} messaggi"
+                          for uid, count in messages_sorted]) or "Nessuno"
+    voice_text = "\n".join([f"{voice_data.get(uid, messages_data.get(uid, ('?',0)))[0]} - {time//3600}h {(time%3600)//60}m"
+                            for uid, time in voices_sorted]) or "Nessuno"
 
     await ctx.send(f"🏆 **Classifica**\nPeriodo: {start.date()} → {end.date()}\n\n"
                    f"📝 **Messaggi**:\n{msg_text}\n\n"
                    f"🎙️ **Tempo in Voce**:\n{voice_text}")
+
 
 @bot.command()
 async def export(ctx, year: int = None, month: int = None, role: discord.Role = None):
@@ -173,26 +196,38 @@ async def export(ctx, year: int = None, month: int = None, role: discord.Role = 
         start = datetime.datetime.utcnow() - datetime.timedelta(days=30)
         end = datetime.datetime.utcnow()
 
-    cursor.execute("SELECT user_id, COUNT(*) FROM messages WHERE timestamp BETWEEN %s AND %s GROUP BY user_id", (start, end))
-    messages = dict(cursor.fetchall())
+    # Query aggregate
+    cursor.execute("""
+        SELECT user_id, username, COUNT(*) AS msg_count
+        FROM messages
+        WHERE timestamp BETWEEN %s AND %s
+        GROUP BY user_id, username
+    """, (start, end))
+    messages_data = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
 
-    cursor.execute("SELECT user_id, SUM(duration) FROM voice_activity WHERE join_time BETWEEN %s AND %s GROUP BY user_id", (start, end))
-    voices = dict(cursor.fetchall())
+    cursor.execute("""
+        SELECT user_id, username, SUM(duration) AS total_time
+        FROM voice_activity
+        WHERE join_time BETWEEN %s AND %s
+        GROUP BY user_id, username
+    """, (start, end))
+    voice_data = {row[0]: (row[1], row[2] or 0) for row in cursor.fetchall()}
 
-    user_ids = filter_members_by_role(ctx, list(set(messages.keys()).union(voices.keys())), role)
+    all_users = set(messages_data.keys()).union(voice_data.keys())
+    if role:
+        all_users = filter_members_by_role(ctx, list(all_users), role)
 
     filename = f"export_{start.date()}_{end.date()}.csv"
     with open(filename, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["User ID", "Nickname", "Username", "Messaggi", "Tempo Voce (secondi)"])
-        for uid in user_ids:
-            member = ctx.guild.get_member(uid)
-            nickname = member.display_name if member else "?"
-            username = f"{member.name}#{member.discriminator}" if member else "?"
-            msg_count = messages.get(uid, 0)
-            voice_time = voices.get(uid, 0) or 0
-            writer.writerow([uid, nickname, username, msg_count, voice_time])
+        writer.writerow(["User ID", "Username", "Messaggi", "Tempo Voce (secondi)"])
+        for uid in all_users:
+            username = messages_data.get(uid, voice_data.get(uid, ("?",0)))[0]
+            msg_count = messages_data.get(uid, ("?",0))[1] if uid in messages_data else 0
+            voice_time = voice_data.get(uid, ("?",0))[1] if uid in voice_data else 0
+            writer.writerow([uid, username, msg_count, voice_time])
 
     await ctx.send(file=discord.File(filename))
+
 
 bot.run(TOKEN)
