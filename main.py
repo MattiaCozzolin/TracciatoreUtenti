@@ -249,7 +249,7 @@ async def export(ctx, year: int = None, month: int = None, role: discord.Role = 
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def voicetime(ctx, username: str, year: int, month: int):
-    member = discord.utils.find(lambda m: str(m) == username and is_tracked(m), ctx.guild.members)
+    member = discord.utils.find(lambda m: is_tracked(m) and (m.name == username or m.display_name == username), ctx.guild.members)
     if not member:
         await ctx.send(f"❌ Utente {username} non trovato tra i ruoli tracciati.")
         return
@@ -272,7 +272,7 @@ async def voicetime(ctx, username: str, year: int, month: int):
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def msgcount(ctx, username: str, year: int, month: int):
-    member = discord.utils.find(lambda m: str(m) == username and is_tracked(m), ctx.guild.members)
+    member = discord.utils.find(lambda m: is_tracked(m) and (m.name == username or m.display_name == username), ctx.guild.members)
     if not member:
         await ctx.send(f"❌ Utente {username} non trovato tra i ruoli tracciati.")
         return
@@ -297,6 +297,8 @@ async def rolestats(ctx, role: discord.Role, year: int, month: int):
         await ctx.send(f"Nessun membro trovato per il ruolo {role.name}.")
         return
 
+    start, end = get_date_range(year, month)
+
     cursor.execute("""
         SELECT user_id, username, COUNT(*) AS msg_count
         FROM messages
@@ -304,7 +306,7 @@ async def rolestats(ctx, role: discord.Role, year: int, month: int):
           AND timestamp >= %s
           AND timestamp < %s
         GROUP BY user_id, username
-    """, (user_ids, *get_date_range(year, month)))
+    """, (user_ids, start, end))
     messages_data = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
 
     cursor.execute("""
@@ -314,7 +316,7 @@ async def rolestats(ctx, role: discord.Role, year: int, month: int):
           AND join_time >= %s
           AND join_time < %s
         GROUP BY user_id, username
-    """, (user_ids, *get_date_range(year, month)))
+    """, (user_ids, start, end))
     voice_data = {row[0]: (row[1], row[2] or 0) for row in cursor.fetchall()}
 
     msg_texts = []
@@ -327,7 +329,7 @@ async def rolestats(ctx, role: discord.Role, year: int, month: int):
         seconds = voice_time % 60
         msg_texts.append(f"📊 {username}\n📝 Messaggi: {msg_count}\n🎙️ Tempo Voce: {hours}h {minutes}m {seconds}s\n")
 
-    await ctx.send(f"📋 Statistiche per il ruolo **{role.name}** ({format_date(get_date_range(year, month)[0])} → {format_date(get_date_range(year, month)[1])}):\n\n" + "\n".join(msg_texts))
+    await ctx.send(f"📋 Statistiche per il ruolo **{role.name}** ({format_date(start)} → {format_date(end)}):\n\n" + "\n".join(msg_texts))
 
 # ---- ERROR HANDLER ----
 @bot.event
