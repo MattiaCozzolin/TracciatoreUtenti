@@ -108,7 +108,6 @@ def filter_members_by_role(ctx, user_ids, role):
         return user_ids
     return [uid for uid in user_ids if ctx.guild.get_member(uid) and role in ctx.guild.get_member(uid).roles]
 
-# ---- COMANDI ----
 def aggregate_data(start, end):
     cursor.execute("""
         SELECT user_id, username, COUNT(*) AS msg_count
@@ -128,6 +127,7 @@ def aggregate_data(start, end):
 
     return messages_data, voice_data
 
+# ---- COMANDI ESISTENTI ----
 @bot.command()
 async def stats(ctx, year: int = None, month: int = None, role: discord.Role = None):
     start, end = get_date_range(year, month) if year and month else (datetime.datetime.utcnow() - datetime.timedelta(days=30), datetime.datetime.utcnow())
@@ -184,5 +184,35 @@ async def export(ctx, year: int = None, month: int = None, role: discord.Role = 
             writer.writerow([uid, username, msg_count, voice_time])
 
     await ctx.send(file=discord.File(filename))
+
+# ---- NUOVI COMANDI ----
+@bot.command()
+async def voicetime(ctx, username: str, year: int, month: int):
+    start, end = get_date_range(year, month)
+    cursor.execute("""
+        SELECT SUM(duration)
+        FROM voice_activity
+        WHERE username = %s
+          AND join_time >= %s
+          AND join_time < %s
+    """, (username, start, end))
+    result = cursor.fetchone()[0]
+    total_seconds = result or 0
+    hours = total_seconds // 3600
+    minutes = (total_seconds % 3600) // 60
+    await ctx.send(f"🎙️ L'utente **{username}** ha trascorso **{hours}h {minutes}m** in voce nel {month}/{year}.")
+
+@bot.command()
+async def msgcount(ctx, username: str, year: int, month: int):
+    start, end = get_date_range(year, month)
+    cursor.execute("""
+        SELECT COUNT(*)
+        FROM messages
+        WHERE username = %s
+          AND timestamp >= %s
+          AND timestamp < %s
+    """, (username, start, end))
+    result = cursor.fetchone()[0] or 0
+    await ctx.send(f"📝 L'utente **{username}** ha inviato **{result} messaggi** nel {month}/{year}.")
 
 bot.run(TOKEN)
