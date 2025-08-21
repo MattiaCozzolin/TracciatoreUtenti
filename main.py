@@ -6,8 +6,8 @@ import csv
 import os
 
 # ---- CONFIG ----
-TOKEN = os.getenv("MTQwODE0NDAxNTk4NzE4MzY2Ng.G_WaTr.xHcva37FVmmb1RVP_VElDUosLCwAruH5oTT_84")  # Token del bot su variabile d'ambiente
-DATABASE_URL = os.getenv("postgresql://postgres:SHZGAldzHxGvZciCYhdUVONimASZwobS@postgres.railway.internal:5432/railway")  # URL Postgres (Railway/Supabase)
+TOKEN = os.getenv("TOKEN")  # Token del bot su variabile d'ambiente
+DATABASE_URL = os.getenv("DATABASE_URL")  # URL Postgres (Railway/Supabase)
 
 # ---- DATABASE ----
 conn = psycopg2.connect(DATABASE_URL)
