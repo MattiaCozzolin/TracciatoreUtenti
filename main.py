@@ -178,7 +178,7 @@ async def clean_db(ctx):
     except:
         await ctx.send("❌ Pulizia annullata (tempo scaduto o conferma non ricevuta).")
 
-# --- STATISTICHE ---
+# ---- STATISTICHE ----
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def stats(ctx, year: int = None, month: int = None, role: discord.Role = None):
@@ -200,7 +200,7 @@ async def stats(ctx, year: int = None, month: int = None, role: discord.Role = N
 
     await ctx.send(f"📋 Statistiche ({format_date(start)} → {format_date(end)}):\n\n" + "\n".join(msg_texts))
 
-# --- LEADERBOARD ---
+# ---- LEADERBOARD ----
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Role = None):
@@ -220,7 +220,7 @@ async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Ro
         f"🏆 **Classifica**\nPeriodo: {format_date(start)} → {format_date(end)}\n\n📝 **Messaggi**:\n{msg_text}\n\n🎙️ **Tempo in Voce**:\n{voice_text}"
     )
 
-# --- EXPORT ---
+# ---- EXPORT ----
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def export(ctx, year: int = None, month: int = None, role: discord.Role = None):
@@ -245,13 +245,12 @@ async def export(ctx, year: int = None, month: int = None, role: discord.Role = 
 
     await ctx.send(file=discord.File(filename))
 
-# --- VOICETIME ---
+# ---- VOICETIME ----
 @bot.command()
 @commands.has_permissions(administrator=True)
-async def voicetime(ctx, username: str, year: int, month: int):
-    member = discord.utils.find(lambda m: is_tracked(m) and (m.name == username or m.display_name == username), ctx.guild.members)
-    if not member:
-        await ctx.send(f"❌ Utente {username} non trovato tra i ruoli tracciati.")
+async def voicetime(ctx, user: discord.Member, year: int, month: int):
+    if not is_tracked(user):
+        await ctx.send(f"❌ Utente {user} non appartiene ai ruoli tracciati.")
         return
 
     start, end = get_date_range(year, month)
@@ -261,20 +260,19 @@ async def voicetime(ctx, username: str, year: int, month: int):
         WHERE user_id = %s
           AND join_time >= %s
           AND join_time < %s
-    """, (member.id, start, end))
+    """, (user.id, start, end))
     result = cursor.fetchone()[0] or 0
     hours = result // 3600
     minutes = (result % 3600) // 60
     seconds = result % 60
-    await ctx.send(f"🎙️ L'utente **{username}** ha trascorso **{hours}h {minutes}m {seconds}s** in voce nel {month}/{year}.")
+    await ctx.send(f"🎙️ L'utente **{user.display_name}** ha trascorso **{hours}h {minutes}m {seconds}s** in voce nel {month}/{year}.")
 
-# --- MSGCOUNT ---
+# ---- MSGCOUNT ----
 @bot.command()
 @commands.has_permissions(administrator=True)
-async def msgcount(ctx, username: str, year: int, month: int):
-    member = discord.utils.find(lambda m: is_tracked(m) and (m.name == username or m.display_name == username), ctx.guild.members)
-    if not member:
-        await ctx.send(f"❌ Utente {username} non trovato tra i ruoli tracciati.")
+async def msgcount(ctx, user: discord.Member, year: int, month: int):
+    if not is_tracked(user):
+        await ctx.send(f"❌ Utente {user} non appartiene ai ruoli tracciati.")
         return
 
     start, end = get_date_range(year, month)
@@ -284,11 +282,11 @@ async def msgcount(ctx, username: str, year: int, month: int):
         WHERE user_id = %s
           AND timestamp >= %s
           AND timestamp < %s
-    """, (member.id, start, end))
+    """, (user.id, start, end))
     result = cursor.fetchone()[0] or 0
-    await ctx.send(f"📝 L'utente **{username}** ha inviato **{result} messaggi** nel {month}/{year}.")
+    await ctx.send(f"📝 L'utente **{user.display_name}** ha inviato **{result} messaggi** nel {month}/{year}.")
 
-# --- ROLESTATS ---
+# ---- ROLESTATS ----
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def rolestats(ctx, role: discord.Role, year: int, month: int):
