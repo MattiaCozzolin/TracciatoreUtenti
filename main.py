@@ -129,6 +129,7 @@ def aggregate_data(start, end):
 
 # ---- COMANDI ESISTENTI ----
 @bot.command()
+@commands.has_permissions(administrator=True)
 async def stats(ctx, year: int = None, month: int = None, role: discord.Role = None):
     start, end = get_date_range(year, month) if year and month else (datetime.datetime.utcnow() - datetime.timedelta(days=30), datetime.datetime.utcnow())
     messages_data, voice_data = aggregate_data(start, end)
@@ -142,12 +143,15 @@ async def stats(ctx, year: int = None, month: int = None, role: discord.Role = N
         username = messages_data.get(uid, voice_data.get(uid, ("Unknown", 0)))[0]
         msg_count = messages_data.get(uid, ("Unknown", 0))[1] if uid in messages_data else 0
         voice_time = voice_data.get(uid, ("Unknown", 0))[1] if uid in voice_data else 0
-        hours, minutes = divmod(voice_time, 3600)[0], divmod(voice_time % 3600, 60)[0]
-        msg_texts.append(f"📊 {username}\n📝 Messaggi: {msg_count}\n🎙️ Tempo Voce: {hours}h {minutes}m\n")
+        hours = voice_time // 3600
+        minutes = (voice_time % 3600) // 60
+        seconds = voice_time % 60
+        msg_texts.append(f"📊 {username}\n📝 Messaggi: {msg_count}\n🎙️ Tempo Voce: {hours}h {minutes}m {seconds}s\n")
 
     await ctx.send("\n".join(msg_texts) if msg_texts else "Nessun dato per il periodo/ruolo selezionato.")
 
 @bot.command()
+@commands.has_permissions(administrator=True)
 async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Role = None):
     start, end = get_date_range(year, month) if year and month else (datetime.datetime.utcnow() - datetime.timedelta(days=30), datetime.datetime.utcnow())
     messages_data, voice_data = aggregate_data(start, end)
@@ -160,11 +164,12 @@ async def leaderboard(ctx, year: int = None, month: int = None, role: discord.Ro
     voices_sorted = sorted([(uid, voice_data.get(uid, ("Unknown", 0))[1]) for uid in all_users], key=lambda x: x[1], reverse=True)[:5]
 
     msg_text = "\n".join([f"{messages_data.get(uid, voice_data.get(uid, ('Unknown',0)))[0]} - {count} messaggi" for uid, count in messages_sorted]) or "Nessuno"
-    voice_text = "\n".join([f"{voice_data.get(uid, messages_data.get(uid, ('Unknown',0)))[0]} - {time//3600}h {(time%3600)//60}m" for uid, time in voices_sorted]) or "Nessuno"
+    voice_text = "\n".join([f"{voice_data.get(uid, messages_data.get(uid, ('Unknown',0)))[0]} - {time//3600}h {(time%3600)//60}m {time%60}s" for uid, time in voices_sorted]) or "Nessuno"
 
     await ctx.send(f"🏆 **Classifica**\nPeriodo: {start.date()} → {end.date()}\n\n📝 **Messaggi**:\n{msg_text}\n\n🎙️ **Tempo in Voce**:\n{voice_text}")
 
 @bot.command()
+@commands.has_permissions(administrator=True)
 async def export(ctx, year: int = None, month: int = None, role: discord.Role = None):
     start, end = get_date_range(year, month) if year and month else (datetime.datetime.utcnow() - datetime.timedelta(days=30), datetime.datetime.utcnow())
     messages_data, voice_data = aggregate_data(start, end)
@@ -187,6 +192,7 @@ async def export(ctx, year: int = None, month: int = None, role: discord.Role = 
 
 # ---- NUOVI COMANDI ----
 @bot.command()
+@commands.has_permissions(administrator=True)
 async def voicetime(ctx, username: str, year: int, month: int):
     start, end = get_date_range(year, month)
     cursor.execute("""
@@ -204,6 +210,7 @@ async def voicetime(ctx, username: str, year: int, month: int):
     await ctx.send(f"🎙️ L'utente **{username}** ha trascorso **{hours}h {minutes}m {seconds}s** in voce nel {month}/{year}.")
 
 @bot.command()
+@commands.has_permissions(administrator=True)
 async def msgcount(ctx, username: str, year: int, month: int):
     start, end = get_date_range(year, month)
     cursor.execute("""
@@ -217,6 +224,7 @@ async def msgcount(ctx, username: str, year: int, month: int):
     await ctx.send(f"📝 L'utente **{username}** ha inviato **{result} messaggi** nel {month}/{year}.")
 
 @bot.command()
+@commands.has_permissions(administrator=True)
 async def rolestats(ctx, role: discord.Role, year: int, month: int):
     start, end = get_date_range(year, month)
 
@@ -260,5 +268,17 @@ async def rolestats(ctx, role: discord.Role, year: int, month: int):
         msg_texts.append(f"📊 {username}\n📝 Messaggi: {msg_count}\n🎙️ Tempo Voce: {hours}h {minutes}m {seconds}s\n")
 
     await ctx.send(f"📋 Statistiche per il ruolo **{role.name}** ({year}/{month}):\n\n" + "\n".join(msg_texts))
+
+# ---- ERROR HANDLER ----
+@bot.event
+async def on_command_error(ctx, error):
+    if isinstance(error, commands.MissingPermissions):
+        await ctx.send("❌ Non hai i permessi per usare questo comando.")
+    elif isinstance(error, commands.MissingRequiredArgument):
+        await ctx.send("⚠️ Uso errato del comando. Controlla i parametri richiesti.")
+    elif isinstance(error, commands.CommandNotFound):
+        return  # ignora comandi inesistenti
+    else:
+        await ctx.send(f"⚠️ Errore: {str(error)}")
 
 bot.run(TOKEN)
