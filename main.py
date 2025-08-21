@@ -200,7 +200,8 @@ async def voicetime(ctx, username: str, year: int, month: int):
     total_seconds = result or 0
     hours = total_seconds // 3600
     minutes = (total_seconds % 3600) // 60
-    await ctx.send(f"🎙️ L'utente **{username}** ha trascorso **{hours}h {minutes}m** in voce nel {month}/{year}.")
+    seconds = total_seconds % 60
+    await ctx.send(f"🎙️ L'utente **{username}** ha trascorso **{hours}h {minutes}m {seconds}s** in voce nel {month}/{year}.")
 
 @bot.command()
 async def msgcount(ctx, username: str, year: int, month: int):
