@@ -54,7 +54,7 @@ voice_sessions = {}
 # ---- UTILITIES ----
 def format_date(dt: datetime):
     """Restituisce una data in formato gg/mm/yyyy"""
-    return dt.strftime("%d/%m/%Y")
+    return dt.astimezone(ITALY_TZ).strftime("%d/%m/%Y")
 
 def get_date_range(year: int, month: int):
     start = datetime(year, month, 1, tzinfo=ITALY_TZ)
