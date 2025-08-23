@@ -178,6 +178,49 @@ async def clean_db(ctx):
     except:
         await ctx.send("❌ Pulizia annullata (tempo scaduto o conferma non ricevuta).")
 
+# ---- RESET DB ----
+@bot.command()
+@commands.has_permissions(administrator=True)
+async def reset_db(ctx):
+    await ctx.send(
+        "⚠️ Questo comando eliminerà **tutti** i dati dal database "
+        "e ricreerà le tabelle da zero.\n"
+        "Scrivi 'resetto' per confermare entro 30 secondi."
+    )
+
+    def check(m):
+        return m.author == ctx.author and m.content.lower() == "resetto" and m.channel == ctx.channel
+
+    try:
+        await bot.wait_for("message", timeout=30.0, check=check)
+
+        # Drop tabelle se esistono
+        cursor.execute("DROP TABLE IF EXISTS messages")
+        cursor.execute("DROP TABLE IF EXISTS voice_activity")
+
+        # Ricrea tabelle
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS messages (
+            user_id BIGINT,
+            timestamp TIMESTAMP,
+            username TEXT
+        )
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS voice_activity (
+            user_id BIGINT,
+            join_time TIMESTAMP,
+            leave_time TIMESTAMP,
+            duration BIGINT,
+            username TEXT
+        )
+        """)
+        conn.commit()
+
+        await ctx.send("✅ Database resettato e tabelle ricreate da zero!")
+    except:
+        await ctx.send("❌ Reset annullato (tempo scaduto o conferma non ricevuta).")
+
 # ---- STATISTICHE ----
 @bot.command()
 @commands.has_permissions(administrator=True)
