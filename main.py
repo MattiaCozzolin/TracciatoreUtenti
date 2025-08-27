@@ -120,7 +120,7 @@ async def on_message(message):
     if message.author.bot or not is_tracked(message.author):
         return
 
-    now_italy = datetime.now(tz=ITALY_TZ).replace(tzinfo=None)
+    now_italy = datetime.now(tz=ITALY_TZ)
     cursor.execute(
         "INSERT INTO messages (user_id, username, timestamp) VALUES (%s, %s, %s)",
         (message.author.id, str(message.author), now_italy)
@@ -133,7 +133,7 @@ async def on_voice_state_update(member, before, after):
     if not is_tracked(member):
         return
 
-    now_italy = datetime.now(tz=ITALY_TZ).replace(tzinfo=None)
+    now_italy = datetime.now(tz=ITALY_TZ)
     username = str(member)
 
     if before.channel is None and after.channel is not None:
